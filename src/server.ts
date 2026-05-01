@@ -1,7 +1,5 @@
 import net from "net";
 import "dotenv/config";
-import fs from "fs";
-import path from "path";
 
 const Parser = require("teltonika-parser-extended");
 const binutils = require("binutils64");
@@ -13,7 +11,7 @@ const server = net.createServer((socket: any) => {
 
   let deviceImei: string | null = null;
 
-  socket.on("data", (data: Buffer) => {
+  socket.on("data", async (data: Buffer) => {
     try {
       const parser = new Parser(data);
       const datetime = new Date().toISOString().replace("T", " ").slice(0, 19);
@@ -36,43 +34,28 @@ const server = net.createServer((socket: any) => {
 
         console.log();
         console.log(datetime);
-        console.log(
-          `Data from device ${deviceImei}:`,
-          JSON.stringify(avl, null, 2),
-        );
+        console.log(`Data received from device ${deviceImei}`);
 
-        // const data = {
-        //   imei: deviceImei || "-",
-        //   lat: avl.gps?.latitude || "-",
-        //   long: avl.gps?.longitude || "-",
-        //   angle: avl.gps?.angle || "-",
-        //   speed: avl.gps?.speed || "-",
-        //   ignition:
-        //     avl.ioElements?.find((e: any) => e.id === 239)?.value || "-",
-        //   movement:
-        //     avl.ioElements?.find((e: any) => e.id === 240)?.value || "-",
-        //   milage: avl.ioElements?.find((e: any) => e.id === 16)?.value || "-",
-        //   ext_voltage:
-        //     avl.ioElements?.find((e: any) => e.id === 66)?.value || "-",
-        //   battery_voltage:
-        //     avl.ioElements?.find((e: any) => e.id === 67)?.value || "-",
-        // };
+        const data = avl;
+        data.imei = deviceImei;
 
-        // save to json
-        const formattedDatetime = new Date()
-          .toISOString()
-          .replace(/[:.]/g, "")
-          .replace("T", "_")
-          .split("Z")[0];
+        const res = await fetch(process.env.API_URL!, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Basic ${Buffer.from(
+              `${process.env.API_USERNAME}:${process.env.API_PASSWORD}`,
+            ).toString("base64")}`,
+          },
+          body: JSON.stringify(data),
+        });
 
-        const folderPath = path.join(process.cwd(), "results");
-        if (!fs.existsSync(folderPath)) {
-          fs.mkdirSync(folderPath);
+        if (!res.ok) {
+          const result = await res.json();
+          console.error("Error sending data to API: \n", result);
+        } else {
+          console.log("Data sent to API successfully");
         }
-
-        const fileName = `${formattedDatetime}_${deviceImei}.json`;
-        const filePath = path.join(folderPath, fileName);
-        fs.writeFileSync(filePath, JSON.stringify(avl, null, 2), "utf8");
       }
     } catch (err) {
       console.error("Error parsing data:", err);
